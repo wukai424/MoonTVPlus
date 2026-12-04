@@ -2,6 +2,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 
+import type { AdminConfig } from '@/lib/admin.types';
+import {
+  isAnimeScheduleDataSourceSetting,
+  resolveAnimeScheduleDataSourceSetting,
+} from '@/lib/anime-schedule-source';
 import { getAuthInfoFromCookie } from '@/lib/auth';
 import { getConfig } from '@/lib/config';
 import { db } from '@/lib/db';
@@ -50,12 +55,16 @@ export async function POST(request: NextRequest) {
       TMDBReverseProxy,
       TMDBImageBaseUrl,
       BangumiDataSource,
+      BangumiCustomBaseUrl,
+      BangumiCustomImageBaseUrl,
       BangumiApiBaseUrl,
       BangumiImageBaseUrl,
       BangumiProxy,
+      AnimeScheduleDataSource,
       LiveChartProxy,
       BannerDataSource,
       RecommendationDataSource,
+      LocalSettingsSyncMode,
       PansouApiUrl,
       PansouUsername,
       PansouPassword,
@@ -116,12 +125,16 @@ export async function POST(request: NextRequest) {
         | 'server-proxy'
         | 'custom-baseurl'
         | 'sakura';
+      BangumiCustomBaseUrl?: string;
+      BangumiCustomImageBaseUrl?: string;
       BangumiApiBaseUrl?: string;
       BangumiImageBaseUrl?: string;
       BangumiProxy?: string;
+      AnimeScheduleDataSource?: AdminConfig['SiteConfig']['AnimeScheduleDataSource'];
       LiveChartProxy?: string;
       BannerDataSource?: string;
       RecommendationDataSource?: string;
+      LocalSettingsSyncMode?: 'off' | 'manual' | 'auto';
       PansouApiUrl?: string;
       PansouUsername?: string;
       PansouPassword?: string;
@@ -192,16 +205,26 @@ export async function POST(request: NextRequest) {
         BangumiDataSource !== 'server-proxy' &&
         BangumiDataSource !== 'custom-baseurl' &&
         BangumiDataSource !== 'sakura') ||
+      (BangumiCustomBaseUrl !== undefined &&
+        typeof BangumiCustomBaseUrl !== 'string') ||
+      (BangumiCustomImageBaseUrl !== undefined &&
+        typeof BangumiCustomImageBaseUrl !== 'string') ||
       (BangumiApiBaseUrl !== undefined &&
         typeof BangumiApiBaseUrl !== 'string') ||
       (BangumiImageBaseUrl !== undefined &&
         typeof BangumiImageBaseUrl !== 'string') ||
       (BangumiProxy !== undefined && typeof BangumiProxy !== 'string') ||
+      (AnimeScheduleDataSource !== undefined &&
+        !isAnimeScheduleDataSourceSetting(AnimeScheduleDataSource)) ||
       (LiveChartProxy !== undefined && typeof LiveChartProxy !== 'string') ||
       (BannerDataSource !== undefined &&
         typeof BannerDataSource !== 'string') ||
       (RecommendationDataSource !== undefined &&
         typeof RecommendationDataSource !== 'string') ||
+      (LocalSettingsSyncMode !== undefined &&
+        LocalSettingsSyncMode !== 'off' &&
+        LocalSettingsSyncMode !== 'manual' &&
+        LocalSettingsSyncMode !== 'auto') ||
       (PansouKeywordBlocklist !== undefined &&
         typeof PansouKeywordBlocklist !== 'string') ||
       (MagnetProxy !== undefined && typeof MagnetProxy !== 'string') ||
@@ -294,12 +317,20 @@ export async function POST(request: NextRequest) {
       TMDBReverseProxy: normalizeApiBaseUrl(TMDBReverseProxy),
       TMDBImageBaseUrl: normalizeApiBaseUrl(TMDBImageBaseUrl),
       BangumiDataSource,
+      BangumiCustomBaseUrl: normalizeApiBaseUrl(BangumiCustomBaseUrl),
+      BangumiCustomImageBaseUrl: normalizeApiBaseUrl(BangumiCustomImageBaseUrl),
       BangumiApiBaseUrl: normalizeApiBaseUrl(BangumiApiBaseUrl),
       BangumiImageBaseUrl: normalizeApiBaseUrl(BangumiImageBaseUrl),
       BangumiProxy: normalizeApiBaseUrl(BangumiProxy),
+      AnimeScheduleDataSource:
+        AnimeScheduleDataSource ??
+        resolveAnimeScheduleDataSourceSetting(
+          adminConfig.SiteConfig.AnimeScheduleDataSource
+        ),
       LiveChartProxy: normalizeApiBaseUrl(LiveChartProxy),
       BannerDataSource,
       RecommendationDataSource,
+      LocalSettingsSyncMode,
       PansouApiUrl: normalizeApiBaseUrl(PansouApiUrl),
       PansouUsername,
       PansouPassword,

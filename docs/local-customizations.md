@@ -1,6 +1,6 @@
 # MoonTVPlus local customization ledger
 
-Last reviewed: 2026-08-30
+Last reviewed: 2026-12-05 (local 227.2.0 rehearsal)
 
 This ledger records behavior that matters to the fork. Preserve the intent, not blindly the current code. When upstream supplies an equivalent implementation, prefer the upstream version and update this document.
 
@@ -9,8 +9,8 @@ This ledger records behavior that matters to the fork. Preserve the intent, not 
 - Fork: `https://github.com/wukai424/MoonTVPlus`
 - Upstream: `https://github.com/mtvpls/MoonTVPlus`
 - Production: `https://kaitv.qzz.io/`
-- Reviewed upstream head: `701c3d2` (`v225.0.1` at review time; always refresh before maintenance)
-- Reviewed fork main: `2fda3b6` (always refresh before maintenance)
+- Reviewed upstream head: `a9f0879` (`227.2.0`)
+- Reviewed production baseline: `da60f9f` (`225.0.1`)
 
 ## Customization ledger
 
@@ -18,6 +18,7 @@ This ledger records behavior that matters to the fork. Preserve the intent, not 
 
 - Intent: preserve private-library-only searches and the fork's authenticated/local username fallback while accepting upstream search changes.
 - Primary paths: `src/app/api/search/route.ts`, `src/app/api/detail/route.ts`, `src/components/DetailPanel.tsx`, `src/components/EpisodeSelector.tsx`.
+- Decision: require a username for database-backed accounts. Keep the local fallback for authenticated local-storage sessions and retain the upstream separation of ordinary and special sources.
 - Verify: authenticated search, private-only search, detail metadata, source selection, and episode list.
 
 ### Documentary navigation
@@ -42,6 +43,7 @@ This ledger records behavior that matters to the fork. Preserve the intent, not 
 
 - Intent: keep the control-panel custom script as the primary rule surface and ensure web and TV HLS playback can use the shared server filter without double filtering.
 - Primary paths: `scripts/custom-ad-filter.js`, `src/app/play/page.tsx`, `src/app/tv/play/page.tsx`, `src/components/tv/player/TVNativeVideo.tsx`, `src/components/tv/player/utils.ts`, related tests.
+- Decision: use the shared upstream browser loader for direct HLS and skip client filtering for playlists filtered by the server proxy. Preserve TVBox bridge playback instead of replacing its proxy path.
 - Verify: filtering on/off, web/TV playback, cue blocks, normal discontinuities, master playlists, MP4 behavior, and false-positive cases.
 - Decision: do not restore broad short-segment or ordinary-discontinuity deletion. The repository script is a conservative fallback and must not automatically overwrite the user's control-panel configuration.
 

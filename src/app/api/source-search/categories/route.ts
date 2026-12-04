@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { getAuthInfoFromCookie } from '@/lib/auth';
 import { API_CONFIG, getAvailableApiSites, getConfig } from '@/lib/config';
+import { parseJsonLosslessIntegers } from '@/lib/json';
+import { fetchTVBoxSourceSearchPage } from '@/lib/source-search-tvbox.server';
+import { isTVBoxBridgeSource } from '@/lib/tvbox-bridge.shared';
 import { yellowWords } from '@/lib/yellow';
 
 export const runtime = 'nodejs';
@@ -9,6 +12,7 @@ export const runtime = 'nodejs';
 interface CmsClassResponse {
   class?: Array<{
     type_id: string | number;
+    type_pid?: string | number;
     type_name: string;
   }>;
 }
@@ -24,18 +28,31 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const sourceKey = searchParams.get('source');
-  const includeSpecialSources = searchParams.get('special') === '1';
+  const specialOnly = searchParams.get('special') === '1';
 
   if (!sourceKey) {
-    return NextResponse.json(
-      { error: '缺少参数: source' },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: '缺少参数: source' }, { status: 400 });
   }
 
   try {
+    if (isTVBoxBridgeSource(sourceKey)) {
+      const data = await fetchTVBoxSourceSearchPage({
+        user: authInfo.username,
+        source: sourceKey,
+        specialOnly,
+        mode: 'home',
+        signal: request.signal,
+      });
+      if (!data) {
+        return NextResponse.json(
+          { error: '该 TVBox 源不可用' },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json({ categories: data.categories });
+    }
     const config = await getConfig();
-    const apiSites = await getAvailableApiSites(authInfo.username, includeSpecialSources);
+    const apiSites = await getAvailableApiSites(authInfo.username, specialOnly);
     const targetSite = apiSites.find((site) => site.key === sourceKey);
 
     if (!targetSite) {
@@ -56,7 +73,9 @@ export async function GET(request: NextRequest) {
       throw new Error('获取分类列表失败');
     }
 
-    const classData: CmsClassResponse = await classResponse.json();
+    const classData = parseJsonLosslessIntegers<CmsClassResponse>(
+      await classResponse.text()
+    );
 
     if (!classData.class || !Array.isArray(classData.class)) {
       return NextResponse.json({
@@ -77,13 +96,12 @@ export async function GET(request: NextRequest) {
       categories: filteredCategories.map((item) => ({
         id: item.type_id.toString(),
         name: item.type_name,
+        // 一级分类 type_pid 为 0，二级分类指向父分类 id
+        pid: (item.type_pid ?? 0).toString(),
       })),
     });
   } catch (error) {
     console.error('Failed to get categories:', error);
-    return NextResponse.json(
-      { error: '获取分类列表失败' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: '获取分类列表失败' }, { status: 500 });
   }
 }

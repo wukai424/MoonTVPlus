@@ -1,6 +1,19 @@
 import { AdminConfig } from './admin.types';
 import { MangaReadRecord, MangaShelfItem } from './manga.types';
 import { BookReadRecord, BookShelfItem } from './book.types';
+import type { TVBoxBridgeLine } from './tvbox-bridge.shared';
+
+// 播放源测速结果，失败和不支持测速同样作为终态缓存。
+export interface SourceVideoInfo {
+  quality: string;
+  loadSpeed: string;
+  pingTime: number;
+  bitrate: string;
+  hasError?: boolean;
+  errorType?: 'timeout' | 'unreachable';
+  unsupported?: boolean;
+  reason?: string;
+}
 
 // 播放记录数据结构
 export interface PlayRecord {
@@ -18,6 +31,11 @@ export interface PlayRecord {
   origin?: 'vod' | 'live';
   /** 是否动漫（写入时根据 CMS type_name/class 判断） */
   is_anime?: boolean;
+  /** 是否短剧（短剧竖屏页写入；普通播放页按 CMS type_name/class 判断）。
+      继续观看据此改用 /duanju/play 进去。 */
+  is_duanju?: boolean;
+  /** 线路（仅 tvbox 这类多线路源写入）：下次播放同一视频从这条线路续播 */
+  line?: string;
 }
 
 // 收藏数据结构
@@ -31,6 +49,7 @@ export interface Favorite {
   search_title: string; // 搜索时使用的标题
   origin?: 'vod' | 'live';
   is_completed?: boolean; // 是否已完结
+  is_invalid?: boolean; // 源站标题完全变更后失效，重新收藏时恢复
   vod_remarks?: string; // 视频备注信息
 }
 
@@ -277,6 +296,35 @@ export interface IStorage {
   getTvboxSubscribeToken?(userName: string): Promise<string | null>;
   setTvboxSubscribeToken?(userName: string, token: string): Promise<void>;
   getUsernameByTvboxToken?(token: string): Promise<string | null>;
+
+  // 本地设置云同步相关（可选，各存储后端按需实现）
+  getUserLocalSettings?(userName: string): Promise<LocalSettingsSyncRecord | null>;
+  setUserLocalSettings?(
+    userName: string,
+    payload: string,
+    opts: SetLocalSettingsSyncOptions
+  ): Promise<SetLocalSettingsSyncResult>;
+}
+
+// 本地设置云同步记录（与关系型表 user_local_settings 逐列对应；Redis 存为单 JSON 文档）
+export interface LocalSettingsSyncRecord {
+  payload: string; // 本地设置 JSON 快照 { version, data, updatedAt }
+  payloadMd5: string; // payload 摘要，用于变化判断/去重
+  payloadSize: number; // 字节数，用于非法/超大请求拦截
+  version: number; // 乐观锁版本号，随每次覆盖自增
+  updatedAt: number; // 毫秒时间戳
+}
+
+export interface SetLocalSettingsSyncOptions {
+  payloadMd5: string;
+  payloadSize: number;
+  expectedVersion?: number; // 可选乐观锁：仅当当前 version 匹配时覆盖
+}
+
+export interface SetLocalSettingsSyncResult {
+  ok: boolean;
+  version: number;
+  updatedAt: number;
 }
 
 // 搜索结果数据结构
@@ -307,7 +355,7 @@ export interface SearchResult {
     sourceFormat?: string; // Emby 返回的原始字幕格式
     codec?: string;
     isExternal?: boolean;
-    renderMode?: 'native' | 'jassub';
+    renderMode?: 'native' | 'jassub' | 'bitsub';
   }>>; // 字幕列表（按集数索引）
   tmdb_id?: number; // TMDB ID
   rating?: number; // 评分
@@ -317,6 +365,13 @@ export interface SearchResult {
   refresh14m?: boolean;
   /** OpenList 路径元信息：分类 */
   category?: string;
+  /**
+   * TVBox 桥接源的多线路信息（一个 site 就是一张卡，卡内切线路）。
+   * 非 tvbox 源为空。
+   */
+  lines?: TVBoxBridgeLine[];
+  /** 当前选中的线路名（lines[].name），空则用第一条 */
+  activeLine?: string;
 }
 
 // 豆瓣数据结构

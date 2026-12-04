@@ -2,29 +2,67 @@
 
 import { Search } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
-import { deleteMangaShelf, getAllMangaShelf, saveMangaShelf } from '@/lib/db.client';
-import { MangaSearchItem, MangaShelfItem, MangaSource } from '@/lib/manga.types';
+import { cn } from '@/lib/cn';
+import {
+  deleteMangaShelf,
+  getAllMangaReadRecords,
+  getAllMangaShelf,
+  saveMangaShelf,
+} from '@/lib/db.client';
+import {
+  MangaDetail,
+  MangaReadRecord,
+  MangaSearchItem,
+  MangaShelfItem,
+  MangaSource,
+} from '@/lib/manga.types';
+import {
+  getMangaSearchSourceFilters,
+  getSelectedMangaSearchItem,
+  groupMangaSearchResults,
+  mangaSearchItemKey,
+  sortMangaChapters,
+  sortMangaSearchGroups,
+} from '@/lib/manga-search';
 
-import MangaCard from '@/components/MangaCard';
+import MangaSearchCard, {
+  MangaSearchCardSkeleton,
+} from '@/components/manga/MangaSearchCard';
+import MangaSearchScope from '@/components/manga/MangaSearchScope';
+import EmptyState from '@/components/media/EmptyState';
+import {
+  LIBRARY_BUTTON,
+  LIBRARY_FIELD,
+  LIBRARY_MUTED,
+  LIBRARY_TEXT,
+  LIBRARY_TEXT_TAB,
+  LIBRARY_TEXT_TAB_ACTIVE,
+  LIBRARY_TEXT_TAB_IDLE,
+} from '@/components/media/library';
 
 const MANGA_SEARCH_STATE_KEY = 'manga_search_state';
+const MANGA_SEARCH_VIEW_KEY = 'manga_search_view';
 
-function MangaCardSkeleton({ withButton = false }: { withButton?: boolean }) {
-  return (
-    <div className='space-y-2'>
-      <div className='overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-950'>
-        <div className='aspect-[3/4] w-full animate-pulse bg-gray-200 dark:bg-gray-800' />
-        <div className='space-y-3 p-3'>
-          <div className='h-4 w-3/4 animate-pulse rounded bg-gray-200 dark:bg-gray-800' />
-          <div className='h-3 w-1/2 animate-pulse rounded bg-gray-200 dark:bg-gray-800' />
-        </div>
-      </div>
-      {withButton && <div className='h-9 w-full animate-pulse rounded-2xl bg-gray-200 dark:bg-gray-800' />}
-    </div>
-  );
+interface MangaSearchViewState {
+  searchKey: string;
+  filterSourceId: string;
+  selectedKeys: Record<string, string>;
 }
+
+const emptySearchView = (searchKey: string): MangaSearchViewState => ({
+  searchKey,
+  filterSourceId: '',
+  selectedKeys: {},
+});
 
 export default function MangaSearchPage() {
   const router = useRouter();
@@ -37,6 +75,10 @@ export default function MangaSearchPage() {
   const [sourceId, setSourceId] = useState('');
   const [results, setResults] = useState<MangaSearchItem[]>([]);
   const [shelf, setShelf] = useState<Record<string, MangaShelfItem>>({});
+  const [history, setHistory] = useState<Record<string, MangaReadRecord>>({});
+  const [searchView, setSearchView] = useState<MangaSearchViewState>(() =>
+    emptySearchView('')
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
@@ -52,15 +94,22 @@ export default function MangaSearchPage() {
   const [completedSources, setCompletedSources] = useState(0);
   const [useFluidSearch, setUseFluidSearch] = useState(true);
 
-  const getCacheKey = useCallback((keyword: string, selectedSourceId: string) => {
-    return `manga_search_cache_${selectedSourceId || 'all'}_${keyword.trim()}`;
-  }, []);
+  const getCacheKey = useCallback(
+    (keyword: string, selectedSourceId: string) => {
+      return `manga_search_cache_${
+        selectedSourceId || 'all'
+      }_${keyword.trim()}`;
+    },
+    []
+  );
 
   const getCachedResults = useCallback(
     (keyword: string, selectedSourceId: string) => {
       if (typeof window === 'undefined' || !keyword.trim()) return null;
       try {
-        const cached = sessionStorage.getItem(getCacheKey(keyword, selectedSourceId));
+        const cached = sessionStorage.getItem(
+          getCacheKey(keyword, selectedSourceId)
+        );
         return cached ? (JSON.parse(cached) as MangaSearchItem[]) : null;
       } catch {
         return null;
@@ -70,10 +119,17 @@ export default function MangaSearchPage() {
   );
 
   const setCachedResults = useCallback(
-    (keyword: string, selectedSourceId: string, nextResults: MangaSearchItem[]) => {
+    (
+      keyword: string,
+      selectedSourceId: string,
+      nextResults: MangaSearchItem[]
+    ) => {
       if (typeof window === 'undefined' || !keyword.trim()) return;
       try {
-        sessionStorage.setItem(getCacheKey(keyword, selectedSourceId), JSON.stringify(nextResults));
+        sessionStorage.setItem(
+          getCacheKey(keyword, selectedSourceId),
+          JSON.stringify(nextResults)
+        );
       } catch {
         // ignore session cache failures
       }
@@ -81,16 +137,19 @@ export default function MangaSearchPage() {
     [getCacheKey]
   );
 
-
   const readFluidSearchSetting = useCallback(() => {
     if (typeof window === 'undefined') return true;
     try {
       const savedFluidSearch = localStorage.getItem('fluidSearch');
-      if (savedFluidSearch !== null) return JSON.parse(savedFluidSearch) !== false;
+      if (savedFluidSearch !== null)
+        return JSON.parse(savedFluidSearch) !== false;
     } catch {
       // ignore invalid localStorage values
     }
-    return (window as any).RUNTIME_CONFIG?.FLUID_SEARCH !== false;
+    return (
+      (window as Window & { RUNTIME_CONFIG?: { FLUID_SEARCH?: boolean } })
+        .RUNTIME_CONFIG?.FLUID_SEARCH !== false
+    );
   }, []);
 
   const closeEventSource = useCallback(() => {
@@ -112,29 +171,42 @@ export default function MangaSearchPage() {
     }
   }, []);
 
-  const appendBufferedResults = useCallback((nextResults: MangaSearchItem[]) => {
-    if (nextResults.length === 0) return;
-    pendingResultsRef.current.push(...nextResults);
-    if (!flushTimerRef.current) {
-      flushTimerRef.current = window.setTimeout(() => {
-        const toAppend = pendingResultsRef.current;
-        pendingResultsRef.current = [];
-        startTransition(() => {
-          setResults((prev) => prev.concat(toAppend));
-        });
-        flushTimerRef.current = null;
-      }, 80);
-    }
-  }, []);
+  const appendBufferedResults = useCallback(
+    (nextResults: MangaSearchItem[]) => {
+      if (nextResults.length === 0) return;
+      pendingResultsRef.current.push(...nextResults);
+      if (!flushTimerRef.current) {
+        flushTimerRef.current = window.setTimeout(() => {
+          const toAppend = pendingResultsRef.current;
+          pendingResultsRef.current = [];
+          startTransition(() => {
+            setResults((prev) => prev.concat(toAppend));
+          });
+          flushTimerRef.current = null;
+        }, 80);
+      }
+    },
+    []
+  );
 
-  const saveSearchState = useCallback((nextState: { query: string; sourceId: string; results: MangaSearchItem[] }) => {
-    if (typeof window === 'undefined') return;
-    try {
-      sessionStorage.setItem(MANGA_SEARCH_STATE_KEY, JSON.stringify(nextState));
-    } catch {
-      // ignore session cache failures
-    }
-  }, []);
+  const saveSearchState = useCallback(
+    (nextState: {
+      query: string;
+      sourceId: string;
+      results: MangaSearchItem[];
+    }) => {
+      if (typeof window === 'undefined') return;
+      try {
+        sessionStorage.setItem(
+          MANGA_SEARCH_STATE_KEY,
+          JSON.stringify(nextState)
+        );
+      } catch {
+        // ignore session cache failures
+      }
+    },
+    []
+  );
 
   const restoreSearchState = useCallback(() => {
     if (typeof window === 'undefined') return null;
@@ -160,16 +232,36 @@ export default function MangaSearchPage() {
       .then((data) => setSources(data.sources || []))
       .catch(() => undefined);
 
-    getAllMangaShelf().then(setShelf).catch(() => undefined);
+    getAllMangaShelf()
+      .then(setShelf)
+      .catch(() => undefined);
+    getAllMangaReadRecords()
+      .then(setHistory)
+      .catch(() => undefined);
+
+    const onShelfUpdated = (event: Event) =>
+      setShelf((event as CustomEvent<Record<string, MangaShelfItem>>).detail);
+    const onHistoryUpdated = (event: Event) =>
+      setHistory(
+        (event as CustomEvent<Record<string, MangaReadRecord>>).detail
+      );
+    window.addEventListener('mangaShelfUpdated', onShelfUpdated);
+    window.addEventListener('mangaHistoryUpdated', onHistoryUpdated);
 
     return () => {
       closeEventSource();
       clearPendingResults();
+      window.removeEventListener('mangaShelfUpdated', onShelfUpdated);
+      window.removeEventListener('mangaHistoryUpdated', onHistoryUpdated);
     };
   }, [clearPendingResults, closeEventSource, readFluidSearchSetting]);
 
   const performSearch = useCallback(
-    async (keyword: string, selectedSourceId: string, options?: { forceRefresh?: boolean }) => {
+    async (
+      keyword: string,
+      selectedSourceId: string,
+      options?: { forceRefresh?: boolean }
+    ) => {
       const trimmedQuery = keyword.trim();
       if (!trimmedQuery) return;
       const normalizedSourceId = selectedSourceId || '';
@@ -188,10 +280,16 @@ export default function MangaSearchPage() {
       setTotalSources(0);
       setCompletedSources(0);
 
-      const cached = forceRefresh ? null : getCachedResults(trimmedQuery, normalizedSourceId);
+      const cached = forceRefresh
+        ? null
+        : getCachedResults(trimmedQuery, normalizedSourceId);
       if (cached) {
         setResults(cached);
-        saveSearchState({ query: trimmedQuery, sourceId: normalizedSourceId, results: cached });
+        saveSearchState({
+          query: trimmedQuery,
+          sourceId: normalizedSourceId,
+          results: cached,
+        });
         setLoading(false);
         setTotalSources(1);
         setCompletedSources(1);
@@ -201,7 +299,9 @@ export default function MangaSearchPage() {
       setResults([]);
 
       const currentFluidSearch = readFluidSearchSetting();
-      setUseFluidSearch((prev) => (prev === currentFluidSearch ? prev : currentFluidSearch));
+      setUseFluidSearch((prev) =>
+        prev === currentFluidSearch ? prev : currentFluidSearch
+      );
 
       const params = new URLSearchParams({ q: trimmedQuery });
       if (normalizedSourceId) params.set('sourceId', normalizedSourceId);
@@ -220,13 +320,20 @@ export default function MangaSearchPage() {
                 setCompletedSources(0);
                 break;
               case 'source_result':
-                setCompletedSources((prev) => Math.max(prev + 1, payload.completedSources || 0));
-                if (Array.isArray(payload.results) && payload.results.length > 0) {
+                setCompletedSources((prev) =>
+                  Math.max(prev + 1, payload.completedSources || 0)
+                );
+                if (
+                  Array.isArray(payload.results) &&
+                  payload.results.length > 0
+                ) {
                   appendBufferedResults(payload.results as MangaSearchItem[]);
                 }
                 break;
               case 'source_error':
-                setCompletedSources((prev) => Math.max(prev + 1, payload.completedSources || 0));
+                setCompletedSources((prev) =>
+                  Math.max(prev + 1, payload.completedSources || 0)
+                );
                 break;
               case 'error':
                 setError(payload.error || '搜索失败');
@@ -234,7 +341,9 @@ export default function MangaSearchPage() {
                 closeEventSource();
                 break;
               case 'complete': {
-                setCompletedSources(payload.completedSources || payload.totalSources || 0);
+                setCompletedSources(
+                  payload.completedSources || payload.totalSources || 0
+                );
                 if (pendingResultsRef.current.length > 0) {
                   const toAppend = pendingResultsRef.current;
                   pendingResultsRef.current = [];
@@ -245,15 +354,27 @@ export default function MangaSearchPage() {
                   startTransition(() => {
                     setResults((prev) => {
                       const nextResults = prev.concat(toAppend);
-                      setCachedResults(trimmedQuery, normalizedSourceId, nextResults);
-                      saveSearchState({ query: trimmedQuery, sourceId: normalizedSourceId, results: nextResults });
+                      setCachedResults(
+                        trimmedQuery,
+                        normalizedSourceId,
+                        nextResults
+                      );
+                      saveSearchState({
+                        query: trimmedQuery,
+                        sourceId: normalizedSourceId,
+                        results: nextResults,
+                      });
                       return nextResults;
                     });
                   });
                 } else {
                   setResults((prev) => {
                     setCachedResults(trimmedQuery, normalizedSourceId, prev);
-                    saveSearchState({ query: trimmedQuery, sourceId: normalizedSourceId, results: prev });
+                    saveSearchState({
+                      query: trimmedQuery,
+                      sourceId: normalizedSourceId,
+                      results: prev,
+                    });
                     return prev;
                   });
                 }
@@ -296,7 +417,11 @@ export default function MangaSearchPage() {
         setTotalSources(1);
         setCompletedSources(1);
         setCachedResults(trimmedQuery, normalizedSourceId, nextResults);
-        saveSearchState({ query: trimmedQuery, sourceId: normalizedSourceId, results: nextResults });
+        saveSearchState({
+          query: trimmedQuery,
+          sourceId: normalizedSourceId,
+          results: nextResults,
+        });
       } catch (err) {
         if (currentSearchKeyRef.current !== searchKey) return;
         setError((err as Error).message);
@@ -356,7 +481,14 @@ export default function MangaSearchPage() {
     const forceRefresh = forceNextUrlSearchRef.current;
     forceNextUrlSearchRef.current = false;
     void performSearch(urlQuery, urlSourceId, { forceRefresh });
-  }, [clearPendingResults, closeEventSource, performSearch, restoreSearchState, urlQuery, urlSourceId]);
+  }, [
+    clearPendingResults,
+    closeEventSource,
+    performSearch,
+    restoreSearchState,
+    urlQuery,
+    urlSourceId,
+  ]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -382,7 +514,127 @@ export default function MangaSearchPage() {
     return queryString ? `/manga/search?${queryString}` : '/manga/search';
   }, [lastSearchedQuery, lastSearchedSourceId]);
 
-  const toggleShelf = async (item: MangaSearchItem) => {
+  const viewSearchKey = `${lastSearchedSourceId}::${lastSearchedQuery}`;
+  const currentView =
+    searchView.searchKey === viewSearchKey
+      ? searchView
+      : emptySearchView(viewSearchKey);
+
+  useEffect(() => {
+    let nextView = emptySearchView(viewSearchKey);
+    try {
+      const saved = JSON.parse(
+        sessionStorage.getItem(MANGA_SEARCH_VIEW_KEY) || 'null'
+      ) as MangaSearchViewState | null;
+      if (saved?.searchKey === viewSearchKey) {
+        nextView = {
+          ...nextView,
+          filterSourceId:
+            typeof saved.filterSourceId === 'string'
+              ? saved.filterSourceId
+              : '',
+          selectedKeys: saved.selectedKeys || {},
+        };
+      }
+    } catch {
+      // ignore invalid session state
+    }
+    setSearchView(nextView);
+  }, [viewSearchKey]);
+
+  useEffect(() => {
+    if (!lastSearchedQuery || searchView.searchKey !== viewSearchKey) return;
+    try {
+      sessionStorage.setItem(MANGA_SEARCH_VIEW_KEY, JSON.stringify(searchView));
+    } catch {
+      // ignore session cache failures
+    }
+  }, [lastSearchedQuery, searchView, viewSearchKey]);
+
+  const groupedResults = useMemo(
+    () => groupMangaSearchResults(results),
+    [results]
+  );
+  const sourceFilters = useMemo(
+    () => getMangaSearchSourceFilters(groupedResults),
+    [groupedResults]
+  );
+  const visibleGroups = useMemo(
+    () =>
+      sortMangaSearchGroups(
+        groupedResults.filter(
+          (group) =>
+            !currentView.filterSourceId ||
+            group.items.some(
+              (item) => item.sourceId === currentView.filterSourceId
+            )
+        ),
+        lastSearchedQuery
+      ),
+    [currentView.filterSourceId, groupedResults, lastSearchedQuery]
+  );
+
+  useEffect(() => {
+    setSearchView((prev) => {
+      const view =
+        prev.searchKey === viewSearchKey
+          ? prev
+          : emptySearchView(viewSearchKey);
+      let selectedKeys = view.selectedKeys;
+      for (const group of visibleGroups) {
+        const item = getSelectedMangaSearchItem(
+          group,
+          view.selectedKeys[group.key],
+          view.filterSourceId
+        );
+        const itemKey = mangaSearchItemKey(item);
+        if (selectedKeys[group.key] === itemKey) continue;
+        if (selectedKeys === view.selectedKeys) {
+          selectedKeys = { ...selectedKeys };
+        }
+        // 固定已显示的来源；保存的来源尚未返回时，也不在后续结果中自动切换。
+        selectedKeys[group.key] = itemKey;
+      }
+      return selectedKeys === view.selectedKeys
+        ? prev
+        : { ...view, selectedKeys };
+    });
+  }, [viewSearchKey, visibleGroups]);
+
+  const selectSource = (groupKey: string, itemKey: string) => {
+    setSearchView((prev) => {
+      const view =
+        prev.searchKey === viewSearchKey
+          ? prev
+          : emptySearchView(viewSearchKey);
+      if (view.selectedKeys[groupKey] === itemKey) return prev;
+      return {
+        ...view,
+        selectedKeys: { ...view.selectedKeys, [groupKey]: itemKey },
+      };
+    });
+  };
+
+  const filterBySource = (filterSourceId: string) => {
+    setSearchView((prev) => {
+      const view =
+        prev.searchKey === viewSearchKey
+          ? prev
+          : emptySearchView(viewSearchKey);
+      const selectedKeys = { ...view.selectedKeys };
+      if (filterSourceId) {
+        for (const group of groupedResults) {
+          const item = group.items.find(
+            (candidate) => candidate.sourceId === filterSourceId
+          );
+          if (item) selectedKeys[group.key] = mangaSearchItemKey(item);
+        }
+      }
+      return { ...view, filterSourceId, selectedKeys };
+    });
+  };
+
+  const toggleShelf = async (item: MangaSearchItem, detail?: MangaDetail) => {
     const key = `${item.sourceId}+${item.id}`;
     if (shelf[key]) {
       await deleteMangaShelf(item.sourceId, item.id);
@@ -394,6 +646,10 @@ export default function MangaSearchPage() {
       return;
     }
 
+    const chronologicalChapters = sortMangaChapters(detail?.chapters || []);
+    const latestChapter =
+      chronologicalChapters[chronologicalChapters.length - 1];
+    const currentRecord = history[key];
     const shelfItem: MangaShelfItem = {
       title: item.title,
       cover: item.cover,
@@ -404,81 +660,152 @@ export default function MangaSearchPage() {
       description: item.description,
       author: item.author,
       status: item.status,
+      lastChapterId: currentRecord?.chapterId,
+      lastChapterName: currentRecord?.chapterName,
+      latestChapterId: latestChapter?.id,
+      latestChapterName: latestChapter?.name,
+      latestChapterCount: detail ? chronologicalChapters.length : undefined,
+      unreadChapterCount: 0,
     };
     await saveMangaShelf(item.sourceId, item.id, shelfItem);
     setShelf((prev) => ({ ...prev, [key]: shelfItem }));
   };
 
   return (
-    <div className='mx-auto max-w-6xl'>
-      <form className='mx-auto mb-8 max-w-4xl' onSubmit={handleSearch}>
-        <div className='flex flex-col gap-3 lg:flex-row'>
-          <div className='flex-1'>
+    <div className={cn(LIBRARY_TEXT, 'mx-auto max-w-5xl space-y-6 font-sans')}>
+      <form onSubmit={handleSearch}>
+        <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-3'>
+          <div
+            className={cn(
+              LIBRARY_FIELD,
+              'flex h-12 min-w-0 items-center bg-library-card p-0 focus-within:border-library-ochre dark:bg-library-night-card dark:focus-within:border-library-night-ochre'
+            )}
+          >
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder='搜索漫画标题'
-              className='w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-sky-500 dark:border-gray-700 dark:bg-gray-900'
+              aria-label='搜索漫画标题'
+              className='h-full min-w-0 flex-1 rounded-l-md border-0 bg-transparent pl-4 pr-2 text-base outline-none placeholder:text-library-muted dark:placeholder:text-library-night-muted sm:text-sm'
+            />
+            <MangaSearchScope
+              sources={sources}
+              value={sourceId}
+              onChange={setSourceId}
             />
           </div>
-          <select
-            value={sourceId}
-            onChange={(e) => setSourceId(e.target.value)}
-            className='rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-900 lg:w-56'
+          <button
+            type='submit'
+            aria-label='搜索'
+            className={cn(
+              LIBRARY_BUTTON,
+              'min-h-12 w-12 cursor-pointer px-0 py-3 text-library-chip dark:text-library-night md:w-auto md:px-4 lg:w-24'
+            )}
           >
-            <option value=''>全部来源</option>
-            {sources.map((source) => (
-              <option key={source.id} value={source.id}>
-                {source.displayName || source.name}
-              </option>
-            ))}
-          </select>
-          <button className='inline-flex items-center justify-center gap-2 rounded-2xl bg-sky-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-sky-700 lg:w-32'>
-            <Search className='h-4 w-4' /> 搜索
+            <Search className='h-4 w-4' strokeWidth={1.5} aria-hidden />
+            <span className='hidden md:inline'>搜索</span>
           </button>
         </div>
       </form>
 
-      <section>
-        <div className='mb-4 flex items-center justify-between gap-3'>
-          <h2 className='text-lg font-semibold'>搜索结果{results.length > 0 ? `（${results.length}）` : ''}</h2>
-          {loading && useFluidSearch && totalSources > 0 && (
-            <span className='text-xs text-gray-500 dark:text-gray-400'>
-              搜索中 {completedSources}/{totalSources}
-            </span>
+      <section className='space-y-4'>
+        <div>
+          <div className='flex min-h-11 flex-wrap items-center justify-between gap-x-4'>
+            <div className='flex min-w-0 items-center gap-3'>
+              <h2 className='text-sm font-medium'>搜索结果</h2>
+              {groupedResults.length > 0 && (
+                <span className={cn(LIBRARY_MUTED, 'text-sm tabular-nums')}>
+                  {visibleGroups.length} 部
+                </span>
+              )}
+              {loading && useFluidSearch && totalSources > 0 && (
+                <span
+                  role='status'
+                  className={cn(LIBRARY_MUTED, 'text-xs tabular-nums')}
+                >
+                  搜索中 {completedSources}/{totalSources}
+                </span>
+              )}
+            </div>
+          </div>
+          {groupedResults.length > 0 && (
+            <div
+              role='group'
+              aria-label='筛选搜索来源'
+              className='flex min-w-0 gap-3 overflow-x-auto border-b border-library-edge dark:border-library-night-edge [scrollbar-width:thin]'
+            >
+              <button
+                type='button'
+                onClick={() => filterBySource('')}
+                aria-pressed={!currentView.filterSourceId}
+                className={cn(
+                  LIBRARY_TEXT_TAB,
+                  !currentView.filterSourceId
+                    ? LIBRARY_TEXT_TAB_ACTIVE
+                    : LIBRARY_TEXT_TAB_IDLE
+                )}
+              >
+                全部
+              </button>
+              {sourceFilters.map((source) => (
+                <button
+                  key={source.sourceId}
+                  type='button'
+                  onClick={() => filterBySource(source.sourceId)}
+                  aria-pressed={currentView.filterSourceId === source.sourceId}
+                  className={cn(
+                    LIBRARY_TEXT_TAB,
+                    currentView.filterSourceId === source.sourceId
+                      ? LIBRARY_TEXT_TAB_ACTIVE
+                      : LIBRARY_TEXT_TAB_IDLE
+                  )}
+                >
+                  {source.sourceName}
+                  <span className={cn(LIBRARY_MUTED, 'text-xs tabular-nums')}>
+                    {source.count}
+                  </span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
-        {error && <div className='mb-4 text-sm text-red-500'>{error}</div>}
+        {error && <EmptyState tone='error' description={error} />}
         {loading && results.length === 0 ? (
-          <div className='grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6'>
-            {Array.from({ length: 12 }).map((_, index) => (
-              <MangaCardSkeleton key={index} withButton />
+          <div className='space-y-4' role='status' aria-label='正在搜索漫画'>
+            {Array.from({ length: 3 }, (_, index) => (
+              <MangaSearchCardSkeleton key={index} />
             ))}
           </div>
         ) : results.length === 0 ? (
-          <div className='rounded-2xl bg-gray-50 p-10 text-center text-sm text-gray-500 dark:bg-gray-900/50'>
-            {hasSearched ? '没有找到相关漫画' : '请输入关键词开始搜索漫画'}
-          </div>
+          <EmptyState
+            icon={<Search className='h-7 w-7' strokeWidth={1.5} />}
+            title={hasSearched ? '没有找到相关漫画' : '还没有开始搜索'}
+            description={
+              hasSearched
+                ? '试试更短的关键词，或把来源切到「全部来源」。'
+                : '输入漫画标题，回车即可搜索'
+            }
+          />
+        ) : visibleGroups.length === 0 ? (
+          <EmptyState
+            title='该来源暂无匹配结果'
+            description='切换到「全部」查看其他来源的漫画。'
+          />
         ) : (
-          <div className='grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6'>
-            {results.map((item) => {
-              const key = `${item.sourceId}+${item.id}`;
-              return (
-                <div key={key} className='space-y-2'>
-                  <MangaCard
-                    item={item}
-                    href={`/manga/detail?mangaId=${item.id}&sourceId=${item.sourceId}&title=${encodeURIComponent(item.title)}&cover=${encodeURIComponent(item.cover)}&sourceName=${encodeURIComponent(item.sourceName)}&description=${encodeURIComponent(item.description || '')}&author=${encodeURIComponent(item.author || '')}&status=${encodeURIComponent(item.status || '')}&returnTo=${encodeURIComponent(returnTo)}`}
-                    subtitle={item.author || item.status || item.description}
-                  />
-                  <button
-                    onClick={() => toggleShelf(item)}
-                    className='w-full rounded-2xl border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition hover:border-sky-500 hover:text-sky-600 dark:border-gray-700 dark:text-gray-200'
-                  >
-                    {shelf[key] ? '移出书架' : '加入书架'}
-                  </button>
-                </div>
-              );
-            })}
+          <div className='space-y-4'>
+            {visibleGroups.map((group) => (
+              <MangaSearchCard
+                key={group.key}
+                group={group}
+                selectedKey={currentView.selectedKeys[group.key]}
+                preferredSourceId={currentView.filterSourceId}
+                onSelectSource={(itemKey) => selectSource(group.key, itemKey)}
+                shelf={shelf}
+                history={history}
+                returnTo={returnTo}
+                onToggleShelf={toggleShelf}
+              />
+            ))}
           </div>
         )}
       </section>
