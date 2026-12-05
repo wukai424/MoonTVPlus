@@ -102,6 +102,7 @@ export async function GET(request: NextRequest) {
       contentType.includes('application/vnd.apple.mpegurl') ||     // 标准 m3u8
       contentType.includes('application/x-mpegurl') ||             // 兼容 m3u8
       contentType.includes('audio/mpegurl') ||                     // 兼容 m3u8
+      contentType.split(';', 1)[0].trim() === 'audio/x-mpegurl' ||
       contentType.includes('text/') ||                             // text/plain 等
       contentType.includes('application/json')                     // 部分 API 返回 JSON 格式的错误
     );
@@ -284,6 +285,13 @@ function resolveM3u8Links(
   const base = new URL(baseUrl);
   const baseDir = base.href.substring(0, base.href.lastIndexOf('/') + 1);
 
+  const proxyPlaylist = (url: string) => {
+    const tokenParam = token ? `&token=${encodeURIComponent(token)}` : '';
+    const adBlockParam = adBlockEnabled ? '' : '&adblock=false';
+    const proxySegmentsParam = proxySegments ? '&proxySegments=true' : '';
+    return `${proxyOrigin}/api/proxy-m3u8?url=${encodeURIComponent(url)}${source ? `&source=${encodeURIComponent(source)}` : ''}${tokenParam}${adBlockParam}${proxySegmentsParam}`;
+  };
+
   let isNextLineUrl = false;
 
   for (let i = 0; i < lines.length; i++) {
@@ -315,6 +323,21 @@ function resolveM3u8Links(
       }
       resolvedLines.push(line);
       continue;
+    }
+
+    // 备用音轨和 fMP4 初始化片段的地址在标签属性里。
+    if (line.startsWith('#EXT-X-MEDIA:') || line.startsWith('#EXT-X-MAP:')) {
+      const isPlaylist = line.startsWith('#EXT-X-MEDIA:');
+      line = line.replace(/URI="([^"]+)"/, (attribute, uri) => {
+        const url = new URL(uri, base).href;
+        if (!/^https?:\/\//.test(url)) return attribute;
+        const target = isPlaylist
+          ? proxyPlaylist(url)
+          : source === 'directplay' || proxySegments
+            ? `${proxyOrigin}/api/proxy/vod/segment?url=${encodeURIComponent(url)}&source=${encodeURIComponent(source)}`
+            : url;
+        return `URI="${target}"`;
+      });
     }
 
     // 注释行直接保留
@@ -350,10 +373,7 @@ function resolveM3u8Links(
     // 2. 检查是否是子 m3u8，如果是，转换为代理链接
     const isM3u8 = url.includes('.m3u8') || isNextLineUrl;
     if (isM3u8) {
-      const tokenParam = token ? `&token=${encodeURIComponent(token)}` : '';
-      const adBlockParam = adBlockEnabled ? '' : '&adblock=false';
-      const proxySegmentsParam = proxySegments ? '&proxySegments=true' : '';
-      url = `${proxyOrigin}/api/proxy-m3u8?url=${encodeURIComponent(url)}${source ? `&source=${encodeURIComponent(source)}` : ''}${tokenParam}${adBlockParam}${proxySegmentsParam}`;
+      url = proxyPlaylist(url);
     } else if (source === 'directplay' || proxySegments) {
       // 直链/全量代理模式：通过代理访问媒体分片（ts/jpeg/png 等）
       url = `${proxyOrigin}/api/proxy/vod/segment?url=${encodeURIComponent(url)}&source=${encodeURIComponent(source)}`;

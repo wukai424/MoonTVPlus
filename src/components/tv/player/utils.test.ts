@@ -35,6 +35,16 @@ describe('resolveTVEpisodeUrl ad filtering', () => {
     expect(parsed.searchParams.get('proxySegments')).toBe('true');
   });
 
+  it('disables server filtering on an existing shared proxy URL', async () => {
+    const proxy = `/api/proxy-m3u8?url=${encodeURIComponent(sourceUrl)}&source=demo`;
+    const result = await resolveTVEpisodeUrl(proxy, 'demo', false, false);
+    const parsed = new URL(result, window.location.origin);
+
+    expect(parsed.pathname).toBe('/api/proxy-m3u8');
+    expect(parsed.searchParams.get('url')).toBe(sourceUrl);
+    expect(parsed.searchParams.get('adblock')).toBe('false');
+  });
+
   it('does not proxy a regular MP4 for ad filtering', async () => {
     const mp4 = 'https://cdn.example.com/show/video.mp4';
     await expect(resolveTVEpisodeUrl(mp4, 'demo', false, true)).resolves.toBe(mp4);
