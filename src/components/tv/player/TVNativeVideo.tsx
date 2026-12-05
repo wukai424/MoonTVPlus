@@ -174,9 +174,10 @@ export default function TVNativeVideo({
       const type = getSourceType(url, sourceType);
 
       try {
+        // “maybe” 不能保证原生播放器能打开代理返回的 HLS。
         if (
           type === 'm3u8' &&
-          !videoEl.canPlayType('application/vnd.apple.mpegurl')
+          videoEl.canPlayType('application/vnd.apple.mpegurl') !== 'probably'
         ) {
           const HlsModule = await import('hls.js');
           if (disposed) return;

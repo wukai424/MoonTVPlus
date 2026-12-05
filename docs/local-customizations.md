@@ -45,6 +45,7 @@ This ledger records behavior that matters to the fork. Preserve the intent, not 
 - Primary paths: `scripts/custom-ad-filter.js`, `src/app/play/page.tsx`, `src/app/tv/play/page.tsx`, `src/components/tv/player/TVNativeVideo.tsx`, `src/components/tv/player/utils.ts`, related tests.
 - Decision: use the shared upstream browser loader for direct HLS and skip client filtering for playlists filtered by the server proxy. Preserve TVBox bridge playback instead of replacing its proxy path.
 - Verify: filtering on/off, web/TV playback, cue blocks, normal discontinuities, master playlists, MP4 behavior, and false-positive cases.
+- The TV player uses HLS.js when native HLS support is uncertain and falls back to native playback if HLS.js is unavailable. The proxy handles alternate audio and fMP4 initialization URLs.
 - Decision: do not restore broad short-segment or ordinary-discontinuity deletion. The repository script is a conservative fallback and must not automatically overwrite the user's control-panel configuration.
 
 ### Fork-owned Docker publishing
