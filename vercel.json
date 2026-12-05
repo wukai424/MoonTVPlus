@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/sync-227.2.0": false
+    }
+  },
   "headers": [
     {
       "source": "/fonts/inter-var-latin.woff2",
