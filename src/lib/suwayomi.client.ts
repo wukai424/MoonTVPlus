@@ -14,6 +14,7 @@ import {
   MangaSource,
 } from './manga.types';
 import { normalizeApiBaseUrl } from './url';
+import { suwayomiAccessFetch } from './suwayomi-access';
 
 interface GraphQLResponse<T> {
   data?: T;
@@ -98,7 +99,7 @@ export async function loginWithSimpleAuth(
     return cached.cookieHeader;
   }
 
-  const response = await fetch(
+  const response = await suwayomiAccessFetch(
     `${config.serverBaseUrl}/login.html?redirect=${encodeURIComponent('/api/graphql')}`,
     {
       method: 'POST',
@@ -228,7 +229,7 @@ async function suwayomiFetch(
     const timeoutId = setTimeout(() => controller.abort(new Error(`Suwayomi 请求超时(${timeoutMs}ms)`)), timeoutMs);
 
     try {
-      return await fetch(input, {
+      return await suwayomiAccessFetch(input, {
         ...init,
         headers: {
           ...(authHeaders || {}),
