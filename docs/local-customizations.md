@@ -60,6 +60,13 @@ This ledger records behavior that matters to the fork. Preserve the intent, not 
 - Primary path: `.gitignore`.
 - Verify: `.vercel` and `.env*` remain ignored and no secret values appear in diffs or logs.
 
+### Suwayomi Cloudflare Access integration
+
+- Intent: preserve interactive Access authentication while allowing server-side manga requests with a dedicated service token.
+- Primary paths: `src/lib/suwayomi-access.ts`, `src/lib/suwayomi.client.ts`, manga image and cron cover routes.
+- Configure server-only `SUWAYOMI_ACCESS_ORIGIN`, `SUWAYOMI_ACCESS_CLIENT_ID` and `SUWAYOMI_ACCESS_CLIENT_SECRET` in Vercel, never in Git or public variables.
+- Verify matching HTTPS origin, no credential transmission on redirects or other hosts, existing auth headers, GraphQL search and manga page images in Preview.
+
 ## Maintenance rule
 
 Whenever the diff against upstream changes, update the relevant entry with current intent, primary paths, upstream replacements, new acceptance evidence, and obsolete routes that can be removed.

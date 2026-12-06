@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getAuthorizedUsername } from '../_utils';
+import { suwayomiAccessFetch } from '@/lib/suwayomi-access';
 import { getSuwayomiConfig, loginWithSimpleAuth } from '@/lib/suwayomi.client';
 
 export const runtime = 'nodejs';
@@ -56,13 +57,13 @@ export async function GET(request: NextRequest) {
       return undefined;
     };
 
-    let response = await fetch(upstreamUrl, {
+    let response = await suwayomiAccessFetch(upstreamUrl, {
       headers: await buildHeaders(false),
       cache: 'no-store',
     });
 
     if (response.status === 401 && config.authMode === 'simple_login') {
-      response = await fetch(upstreamUrl, {
+      response = await suwayomiAccessFetch(upstreamUrl, {
         headers: await buildHeaders(true),
         cache: 'no-store',
       });

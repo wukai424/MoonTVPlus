@@ -23,6 +23,7 @@ import {
 } from '@/lib/live';
 import { MangaChapter, MangaShelfItem } from '@/lib/manga.types';
 import { startOpenListRefresh } from '@/lib/openlist-refresh';
+import { suwayomiAccessFetch } from '@/lib/suwayomi-access';
 import { getSuwayomiConfig, loginWithSimpleAuth, SuwayomiClient } from '@/lib/suwayomi.client';
 import { SearchResult } from '@/lib/types';
 import { syncTVBoxLiveSources } from '@/lib/tvbox-live.server';
@@ -76,7 +77,7 @@ async function fetchMangaCoverAsDataUri(coverUrl?: string): Promise<string | und
       }
     }
 
-    const response = await fetch(requestUrl, {
+    const response = await suwayomiAccessFetch(requestUrl, {
       headers,
       cache: 'no-store',
     });
